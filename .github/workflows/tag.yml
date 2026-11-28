@@ -1,0 +1,41 @@
+# Tags each new library version: when library.json's version on main has no
+# vX.Y.Z tag yet, this makes one (e.g. v1.0.0). PlatformIO projects pin to it:
+#   https://github.com/GazTech-Industries/<repo>.git#v1.0.0
+# To release: bump "version" in library.json AND library.properties in a PR, merge it.
+
+name: Tag release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - library.json
+      - library.properties
+      - .github/workflows/tag.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Tag vX.Y.Z from library.json if it isn't tagged yet
+        run: |
+          v=$(python3 -c "import json; print(json.load(open('library.json'))['version'])")
+          p=$(sed -n 's/^version=//p' library.properties)
+          if [ "$v" != "$p" ]; then
+            echo "::error::library.json says $v but library.properties says $p; make them match"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
+            echo "v$v is already tagged"
+            exit 0
+          fi
+          git tag "v$v"
+          git push origin "v$v"
+          echo "Tagged v$v at $(git rev-parse --short HEAD)"
