@@ -4,7 +4,10 @@
 name: Build
 
 on:
+  # pushes to main (and tags); other branches build through their pull request
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 

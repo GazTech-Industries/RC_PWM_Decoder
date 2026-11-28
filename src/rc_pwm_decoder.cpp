@@ -48,9 +48,21 @@ bool IRAM_ATTR OnCapture(mcpwm_cap_channel_handle_t,
 }
 
 /* Capture channels: each MCPWM group has one capture timer with a few
-* channels (3 on current chips), so inputs fill group 0 first, then 1. */
+* channels (3 on current chips), so inputs fill group 0 first, then 1.
+* Newer ESP-IDF versions no longer publish these counts in soc_caps.h; then
+* the most any chip has is assumed, and a group or channel the chip doesn't
+* have simply fails to start, which drops back to GPIO interrupts. */
+#if defined(SOC_MCPWM_CAPTURE_CHANNELS_PER_TIMER)
 constexpr uint8_t CHANNELS_PER_GROUP = SOC_MCPWM_CAPTURE_CHANNELS_PER_TIMER;
-constexpr uint8_t CAPTURE_CAPACITY = SOC_MCPWM_GROUPS * CHANNELS_PER_GROUP;
+#else
+constexpr uint8_t CHANNELS_PER_GROUP = 3;
+#endif
+#if defined(SOC_MCPWM_GROUPS)
+constexpr uint8_t CAPTURE_GROUPS = SOC_MCPWM_GROUPS;
+#else
+constexpr uint8_t CAPTURE_GROUPS = 2;
+#endif
+constexpr uint8_t CAPTURE_CAPACITY = CAPTURE_GROUPS * CHANNELS_PER_GROUP;
 #endif
 
 void IRAM_ATTR OnPinChange(void *arg) {
@@ -89,8 +101,8 @@ bool PwmRx::Begin(const uint8_t *pins, uint8_t num_pins) {
 * clean pins. */
 bool PwmRx::BeginCapture() {
   if (num_inputs_ > CAPTURE_CAPACITY) return false;
-  mcpwm_cap_timer_handle_t timers[SOC_MCPWM_GROUPS] = {};
-  bool timer_enabled[SOC_MCPWM_GROUPS] = {};
+  mcpwm_cap_timer_handle_t timers[CAPTURE_GROUPS] = {};
+  bool timer_enabled[CAPTURE_GROUPS] = {};
   mcpwm_cap_channel_handle_t channels[MAX_INPUTS] = {};
   bool channel_enabled[MAX_INPUTS] = {};
   bool ok = true;
@@ -128,7 +140,7 @@ bool PwmRx::BeginCapture() {
          mcpwm_capture_channel_enable(channels[i]) == ESP_OK;
     channel_enabled[i] = ok;
   }
-  for (uint8_t g = 0; ok && g < SOC_MCPWM_GROUPS; g++) {
+  for (uint8_t g = 0; ok && g < CAPTURE_GROUPS; g++) {
     if (timers[g] == nullptr) continue;
     ok = mcpwm_capture_timer_enable(timers[g]) == ESP_OK;
     timer_enabled[g] = ok;
@@ -136,7 +148,7 @@ bool PwmRx::BeginCapture() {
   }
   if (ok) return true;
 
-  for (uint8_t g = 0; g < SOC_MCPWM_GROUPS; g++) {
+  for (uint8_t g = 0; g < CAPTURE_GROUPS; g++) {
     if (timer_enabled[g]) {
       mcpwm_capture_timer_stop(timers[g]);
       mcpwm_capture_timer_disable(timers[g]);
@@ -147,7 +159,7 @@ bool PwmRx::BeginCapture() {
     if (channel_enabled[i]) mcpwm_capture_channel_disable(channels[i]);
     mcpwm_del_capture_channel(channels[i]);
   }
-  for (uint8_t g = 0; g < SOC_MCPWM_GROUPS; g++) {
+  for (uint8_t g = 0; g < CAPTURE_GROUPS; g++) {
     if (timers[g] != nullptr) mcpwm_del_capture_timer(timers[g]);
   }
   return false;
