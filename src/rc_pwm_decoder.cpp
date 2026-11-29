@@ -14,8 +14,16 @@
 #include <soc/soc_caps.h>
 #include <soc/gpio_reg.h>
 #include <driver/gpio.h>
-#if SOC_MCPWM_SUPPORTED
+#include <esp_idf_version.h>
+
+/* Hardware capture needs the MCPWM capture driver that came with ESP-IDF 5
+ * (Arduino core 3.x). On ESP-IDF 4.x (Arduino core 2.x) the inputs use GPIO
+ * interrupts instead, as on chips without MCPWM. */
+#if SOC_MCPWM_SUPPORTED && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
+#define GTI_PWM_HW_CAPTURE 1
 #include <driver/mcpwm_cap.h>
+#else
+#define GTI_PWM_HW_CAPTURE 0
 #endif
 
 namespace gti {
@@ -39,7 +47,7 @@ void IRAM_ATTR OnEdge(Input *in, bool rising, uint32_t ticks) {
   }
 }
 
-#if SOC_MCPWM_SUPPORTED
+#if GTI_PWM_HW_CAPTURE
 bool IRAM_ATTR OnCapture(mcpwm_cap_channel_handle_t,
                          const mcpwm_capture_event_data_t *e, void *ctx) {
   OnEdge(static_cast<Input *>(ctx), e->cap_edge == MCPWM_CAP_EDGE_POS,
@@ -83,7 +91,7 @@ bool PwmRx::Begin(const uint8_t *pins, uint8_t num_pins) {
   if (num_pins == 0 || num_pins > MAX_INPUTS) return false;
   num_inputs_ = num_pins;
   for (uint8_t i = 0; i < num_inputs_; i++) inputs_[i].pin = pins[i];
-#if SOC_MCPWM_SUPPORTED
+#if GTI_PWM_HW_CAPTURE
   if (BeginCapture()) {
     method_ = "MCPWM capture";
     return true;
@@ -95,7 +103,7 @@ bool PwmRx::Begin(const uint8_t *pins, uint8_t num_pins) {
   return true;
 }
 
-#if SOC_MCPWM_SUPPORTED
+#if GTI_PWM_HW_CAPTURE
 /* Starts a capture channel for every input, or none: on any failure the
 * parts already made are taken down again, so the interrupt fallback gets
 * clean pins. */

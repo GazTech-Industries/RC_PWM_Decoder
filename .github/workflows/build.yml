@@ -1,5 +1,6 @@
-# Builds the example for an ESP32-S3 and an ESP32-C3 with PlatformIO (pioarduino,
-# Arduino core 3.x on ESP-IDF 5.x) on every push and pull request.
+# Builds the example with PlatformIO on every push and pull request: ESP32-S3 and ESP32-C3 on
+# pioarduino (Arduino core 3.x, ESP-IDF 5.x), and ESP32-S3 on espressif32 6.13.0 (Arduino core
+# 2.0.17, ESP-IDF 4.4), where inputs use GPIO interrupts.
 
 name: Build
 
@@ -16,13 +17,22 @@ permissions:
 
 jobs:
   example:
-    name: Example (${{ matrix.board }})
+    name: Example (${{ matrix.board }}, ${{ matrix.core }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        board: [esp32-s3-devkitc-1, esp32-c3-devkitm-1]
+        include:
+          - board: esp32-s3-devkitc-1
+            core: core 3.x
+            platform: https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip
+          - board: esp32-c3-devkitm-1
+            core: core 3.x
+            platform: https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip
+          - board: esp32-s3-devkitc-1
+            core: core 2.x
+            platform: platformio/espressif32@6.13.0
     steps:
       # the RISC-V toolchain (C3) is large and the runner disk is small
       - name: Free disk space
@@ -36,6 +46,6 @@ jobs:
       - name: Build the example
         run: >
           pio ci --lib=. --board=${{ matrix.board }}
-          --project-option="platform=https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip"
+          --project-option="platform=${{ matrix.platform }}"
           examples/arduino/pwm_example
 
