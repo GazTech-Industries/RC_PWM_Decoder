@@ -14,8 +14,23 @@
 #include <soc/soc_caps.h>
 #include <soc/gpio_reg.h>
 #include <driver/gpio.h>
-#if SOC_MCPWM_SUPPORTED
+#include <esp_idf_version.h>
+
+/* Hardware capture uses whichever MCPWM driver this ESP-IDF has: the capture
+ * driver that came with ESP-IDF 5 (Arduino core 3.x), or the older MCPWM
+ * driver on ESP-IDF 4.x (Arduino core 2.x). The two can't be mixed in one
+ * build. Chips without MCPWM use GPIO interrupts. */
+#if SOC_MCPWM_SUPPORTED && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
+#define GTI_PWM_HW_CAPTURE 1
+#define GTI_PWM_CAPTURE_IDF4 0
 #include <driver/mcpwm_cap.h>
+#elif SOC_MCPWM_SUPPORTED
+#define GTI_PWM_HW_CAPTURE 1
+#define GTI_PWM_CAPTURE_IDF4 1
+#include <driver/mcpwm.h>
+#else
+#define GTI_PWM_HW_CAPTURE 0
+#define GTI_PWM_CAPTURE_IDF4 0
 #endif
 
 namespace gti {
@@ -39,13 +54,23 @@ void IRAM_ATTR OnEdge(Input *in, bool rising, uint32_t ticks) {
   }
 }
 
-#if SOC_MCPWM_SUPPORTED
+#if GTI_PWM_HW_CAPTURE && GTI_PWM_CAPTURE_IDF4
+bool IRAM_ATTR OnCapture(mcpwm_unit_t, mcpwm_capture_channel_id_t,
+                         const cap_event_data_t *e, void *ctx) {
+  OnEdge(static_cast<Input *>(ctx), e->cap_edge == MCPWM_POS_EDGE,
+         e->cap_value);
+  return false;
+}
+#elif GTI_PWM_HW_CAPTURE
 bool IRAM_ATTR OnCapture(mcpwm_cap_channel_handle_t,
                          const mcpwm_capture_event_data_t *e, void *ctx) {
   OnEdge(static_cast<Input *>(ctx), e->cap_edge == MCPWM_CAP_EDGE_POS,
          e->cap_value);
   return false;
 }
+#endif
+
+#if GTI_PWM_HW_CAPTURE
 
 /* Capture channels: each MCPWM group has one capture timer with a few
 * channels (3 on current chips), so inputs fill group 0 first, then 1.
@@ -83,7 +108,7 @@ bool PwmRx::Begin(const uint8_t *pins, uint8_t num_pins) {
   if (num_pins == 0 || num_pins > MAX_INPUTS) return false;
   num_inputs_ = num_pins;
   for (uint8_t i = 0; i < num_inputs_; i++) inputs_[i].pin = pins[i];
-#if SOC_MCPWM_SUPPORTED
+#if GTI_PWM_HW_CAPTURE
   if (BeginCapture()) {
     method_ = "MCPWM capture";
     return true;
@@ -95,10 +120,49 @@ bool PwmRx::Begin(const uint8_t *pins, uint8_t num_pins) {
   return true;
 }
 
-#if SOC_MCPWM_SUPPORTED
-/* Starts a capture channel for every input, or none: on any failure the
-* parts already made are taken down again, so the interrupt fallback gets
-* clean pins. */
+#if GTI_PWM_HW_CAPTURE && GTI_PWM_CAPTURE_IDF4
+/* ESP-IDF 4.x: the older MCPWM driver. Each unit's capture timer counts the
+* APB clock (80 MHz) and starts with its first channel. Starts a channel for
+* every input, or none: on any failure the channels already started are
+* stopped again, so the interrupt fallback gets clean pins. */
+bool PwmRx::BeginCapture() {
+  if (num_inputs_ > CAPTURE_CAPACITY) return false;
+  const uint32_t ticks_per_us = getApbFrequency() / 1000000;
+  bool channel_enabled[MAX_INPUTS] = {};
+  bool ok = ticks_per_us >= 1;
+
+  for (uint8_t i = 0; ok && i < num_inputs_; i++) {
+    const mcpwm_unit_t unit = mcpwm_unit_t(i / CHANNELS_PER_GROUP);
+    const uint8_t ch = i % CHANNELS_PER_GROUP;
+    ok = mcpwm_gpio_init(unit, mcpwm_io_signals_t(MCPWM_CAP_0 + ch),
+                         inputs_[i].pin) == ESP_OK;
+    if (!ok) break;
+    gpio_pulldown_en(gpio_num_t(inputs_[i].pin));
+    inputs_[i].ticks_per_us = ticks_per_us;
+    mcpwm_capture_config_t cc = {};
+    cc.cap_edge = MCPWM_BOTH_EDGE;
+    cc.cap_prescale = 1;
+    cc.capture_cb = OnCapture;
+    cc.user_data = &inputs_[i];
+    ok = mcpwm_capture_enable_channel(
+             unit, mcpwm_capture_channel_id_t(MCPWM_SELECT_CAP0 + ch),
+             &cc) == ESP_OK;
+    channel_enabled[i] = ok;
+  }
+  if (ok) return true;
+
+  for (uint8_t i = 0; i < num_inputs_; i++) {
+    if (!channel_enabled[i]) continue;
+    mcpwm_capture_disable_channel(
+        mcpwm_unit_t(i / CHANNELS_PER_GROUP),
+        mcpwm_capture_channel_id_t(MCPWM_SELECT_CAP0 + i % CHANNELS_PER_GROUP));
+  }
+  return false;
+}
+#elif GTI_PWM_HW_CAPTURE
+/* ESP-IDF 5: the capture driver. Starts a capture channel for every input,
+* or none: on any failure the parts already made are taken down again, so
+* the interrupt fallback gets clean pins. */
 bool PwmRx::BeginCapture() {
   if (num_inputs_ > CAPTURE_CAPACITY) return false;
   mcpwm_cap_timer_handle_t timers[CAPTURE_GROUPS] = {};
