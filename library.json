@@ -1,6 +1,6 @@
 {
   "name": "Gaz Tech Industries RC PWM",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "RC PWM (servo pulse) receiver decoder for ESP32. Edges are timestamped by the MCPWM capture hardware where the chip has one (ESP32, S3, C6), so Wi-Fi and LED updates can't make the readings jitter; GPIO interrupt fallback on C3/S2. Up to 8 inputs.",
   "keywords": "pwm, rc, receiver, servo, pulse, mcpwm, capture, esp32",
   "repository": {

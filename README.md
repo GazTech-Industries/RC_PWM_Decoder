@@ -1,6 +1,6 @@
 # Gaz Tech Industries RC PWM
 
-RC PWM receiver decoder for ESP32 (Arduino core 3.x; core 2.x builds too, using GPIO interrupts). It measures the servo pulses (about 1000 to 2000 µs, usually at 50 Hz) from a PWM receiver on up to 8 pins.
+RC PWM receiver decoder for ESP32, for Arduino core 3.x (ESP-IDF 5) and core 2.x (ESP-IDF 4.4). It measures the servo pulses (about 1000 to 2000 µs, usually at 50 Hz) from a PWM receiver on up to 8 pins.
 
 On chips with an **MCPWM** unit (ESP32, ESP32-S3, ESP32-C6) the pulse edges are timestamped by the MCPWM capture hardware. The time is latched when the edge happens and the interrupt only reads it later, so a late interrupt from Wi-Fi, LED updates or flash writes can't stretch or shrink a reading. Chips without MCPWM (ESP32-C3, ESP32-S2) fall back to GPIO interrupts that timestamp the edge themselves, which jitters more. It was written for [PixelDrift](https://github.com/Cobalt6700/pixeldrift), where interrupt-timed readings jumped around while the LEDs and Wi-Fi were busy.
 
@@ -63,7 +63,7 @@ PWM receivers either stop sending pulses or send their failsafe positions when t
 
 - Each MCPWM group has one capture timer with 3 channels. Inputs fill group 0 first, then group 1, so the ESP32 and ESP32-S3 (2 groups) can capture 6 inputs and the ESP32-C6 (1 group) 3. With more inputs than that, all inputs use GPIO interrupts.
 - If any part of the capture setup fails, everything it made is taken down again and all inputs use GPIO interrupts. `method()` says which one is in use.
-- The capture driver is the one that came with ESP-IDF 5 (Arduino core 3.x). On ESP-IDF 4.x (Arduino core 2.x) the library still builds, and every input uses GPIO interrupts.
+- On Arduino core 3.x (ESP-IDF 5) capture uses the MCPWM capture driver (`driver/mcpwm_cap.h`). On core 2.x (ESP-IDF 4.4) it uses the older MCPWM driver (`driver/mcpwm.h`, `mcpwm_capture_enable_channel`), whose capture timer counts the 80 MHz APB clock. Inputs fill unit 0 then unit 1 the same way, and readings are the same. The library picks one at compile time, because ESP-IDF 5 aborts at boot if both MCPWM drivers are linked.
 - ESP-IDF 5.5's capture driver has no pull-up/pull-down flags, so the pull-down is set with `gpio_pulldown_en()` after the channel is made.
 - The library takes the MCPWM capture timers it needs, so don't use those MCPWM groups' capture units for anything else.
 
