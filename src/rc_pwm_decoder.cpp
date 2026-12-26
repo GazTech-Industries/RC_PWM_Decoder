@@ -131,8 +131,11 @@ bool PwmRx::BeginCapture() {
     cc.flags.neg_edge = 1;
     ok = mcpwm_new_capture_channel(timers[group], &cc, &channels[i]) == ESP_OK;
     if (!ok) break;
-    /* the capture driver in IDF 5.5 has no pull-up/pull-down flags */
-    gpio_pulldown_en(gpio_num_t(inputs_[i].pin));
+    /* ESP-IDF 6's capture driver has no pull-up/pull-down flags and leaves
+    * the pulls as they were. Pull-up off as well: some pins come out of reset with it
+    * on (GPIO44/RX on the S3), and with both on an unplugged lead would float
+    * at half the supply instead of reading low. */
+    gpio_set_pull_mode(gpio_num_t(inputs_[i].pin), GPIO_PULLDOWN_ONLY);
     mcpwm_capture_event_callbacks_t cbs = {};
     cbs.on_cap = OnCapture;
     ok = mcpwm_capture_channel_register_event_callbacks(channels[i], &cbs,
