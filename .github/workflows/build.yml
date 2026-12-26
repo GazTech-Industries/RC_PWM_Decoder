@@ -1,5 +1,6 @@
 # Builds the example for an ESP32-S3 and an ESP32-C3 with PlatformIO (pioarduino,
 # Arduino core 3.x on ESP-IDF 5.x) on every push and pull request.
+# It also runs the tests in test/ on the runner, with a fake capture driver (no ESP32 needed).
 
 name: Build
 
@@ -39,3 +40,13 @@ jobs:
           --project-option="platform=https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip"
           examples/arduino/pwm_example
 
+  host-tests:
+    name: Host tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and run
+        working-directory: test
+        run: |
+          g++ -std=c++11 -Wall -Wextra -Werror -DESP32 -Icore -I../src ../src/rc_pwm_decoder.cpp test_rc_pwm.cc -o test_rc_pwm
+          ./test_rc_pwm

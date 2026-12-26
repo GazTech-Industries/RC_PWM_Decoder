@@ -427,3 +427,6 @@ FodyWeavers.xsd
 
 # PlatformIO
 .pio/
+
+# host test binary
+test/test_rc_pwm

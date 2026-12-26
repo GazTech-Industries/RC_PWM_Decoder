@@ -19,7 +19,7 @@ PlatformIO (`platformio.ini`), pinned to a release tag:
 
 ```ini
 lib_deps =
-    https://github.com/GazTech-Industries/RC_PWM_Decoder.git#v1.0.0
+    https://github.com/GazTech-Industries/RC_PWM_Decoder.git#v1.0.1
 ```
 
 Arduino IDE: download the repository as a zip and use *Sketch > Include Library > Add .ZIP Library*.
@@ -63,8 +63,20 @@ PWM receivers either stop sending pulses or send their failsafe positions when t
 
 - Each MCPWM group has one capture timer with 3 channels. Inputs fill group 0 first, then group 1, so the ESP32 and ESP32-S3 (2 groups) can capture 6 inputs and the ESP32-C6 (1 group) 3. With more inputs than that, all inputs use GPIO interrupts.
 - If any part of the capture setup fails, everything it made is taken down again and all inputs use GPIO interrupts. `method()` says which one is in use.
-- ESP-IDF 5.5's capture driver has no pull-up/pull-down flags, so the pull-down is set with `gpio_pulldown_en()` after the channel is made.
+- ESP-IDF 6's capture driver has no pull-up/pull-down flags, so the pins are set to pull-down only with `gpio_set_pull_mode()` after the channel is made. This also turns off the pull-up some pins have after reset (GPIO44/RX on the ESP32-S3).
 - The library takes the MCPWM capture timers it needs, so don't use those MCPWM groups' capture units for anything else.
+
+## Tests
+
+The tests run on a PC with a fake capture driver and fake pins (`test/core`). They cover pulse widths, lost edges, the pull-downs and the fallback to GPIO interrupts.
+
+```
+cd test
+g++ -std=c++11 -Wall -Wextra -DESP32 -Icore -I../src ../src/rc_pwm_decoder.cpp test_rc_pwm.cc -o test_rc_pwm
+./test_rc_pwm
+```
+
+GitHub Actions runs these tests and builds the example for an ESP32-S3 and an ESP32-C3 on every push.
 
 ## Licence
 
